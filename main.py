@@ -12,10 +12,10 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
-
+import uuid
 # Import your RAG client
 from client import IntegratedRAGClient
-
+from contextualization import ConversationContextualizer
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -126,9 +126,17 @@ async def query_knowledge_base(request: QueryRequest):
     
     try:
         logger.info(f"Processing query: {request.question}")
-        
+        session_id = f"test_{uuid.uuid4().hex[:8]}"
+        contextualizer = ConversationContextualizer()
         # Process the query through RAG pipeline
-        result = await rag_client.process_query(request.question)
+        result1 = contextualizer.contextualize_query(request.question, session_id)
+        
+        print(f"  Contextual query: {result1['contextual_query']}")
+        
+        # Save original user query and contextual query as assistant response
+        contextualizer.save_message(session_id, "user", result1['contextual_query'])
+
+        result = await rag_client.process_query(result1['contextual_query'])
         
         if result.get("status") == "failed":
             return QueryResponse(
@@ -136,7 +144,11 @@ async def query_knowledge_base(request: QueryRequest):
                 query=request.question,
                 error=result.get("error", "Unknown error occurred")
             )
-        
+        contextualizer.save_message(
+            session_id,
+            "assistant",
+            result.get("final_answer", "")
+        )
         return QueryResponse(
             status="success",
             query=request.question,
